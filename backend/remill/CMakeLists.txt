@@ -42,17 +42,19 @@ find_package(LLVM CONFIG REQUIRED)
 if(LLVM_LINK_LLVM_DYLIB)
   set(llvm_libs LLVM)
 else()
+  # WASM-EXPERIMENT: the previous list assumed a full multi-target LLVM. The lifter
+  # never asks LLVM to *emit* code for the source ISA -- aarch64 has remill's own
+  # decoder and amd64 goes through XED -- and there is no TargetRegistry /
+  # lookupTarget / InitializeAll* call anywhere in the tree. Measured with llvm-nm:
+  # every LLVM symbol referenced by the 19 compiled TUs resolves out of the set
+  # below, with zero codegen/target libraries present (no asmprinter, no
+  # webassemblydesc, no *info/*desc/*codegen/*asmparser for any ISA).
+  # `passes` is retained only because Optimizer.cpp must move to the new
+  # PassManager; note libLLVMPasses.a is absent from the prebuilt wasm LLVM.
   llvm_map_components_to_libnames(llvm_libs
     support core irreader
     bitreader bitwriter
-    passes asmprinter
-    aarch64info aarch64desc aarch64codegen aarch64asmparser
-    armcodegen armasmparser
-    interpreter mcjit
-    nvptxdesc
-    x86info x86codegen x86asmparser
-    sparccodegen sparcasmparser
-    webassemblydesc)
+    passes)
 endif()
 message(STATUS "LLVM Libraries: ${llvm_libs}")
 
@@ -258,11 +260,14 @@ add_custom_target(semantics)
   find_package(Threads REQUIRED)
   add_custom_target(test_dependencies)
 
+# WASM-EXPERIMENT: tests need GTest + native asm; gate them so -DREMILL_ENABLE_TESTING=OFF works.
+if(REMILL_ENABLE_TESTING)
 if(CMAKE_ELFCONV_AARCH64_BUILD)
   add_subdirectory(tests/AArch64)
 elseif(CMAKE_ELFCONV_X86_BUILD)
   add_subdirectory(tests/X86)
 else()
   message(FATAL_ERROR, "CMAKE_ELFCONV_<arch_name>_BUILD must be 1. (remill/CMakeLists.txt: 3)")
+endif()
 endif()
 # endif()
